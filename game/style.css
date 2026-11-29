@@ -1,0 +1,82 @@
+/* TUMBLEWORKS — Gravity Yard: toolbar, HUD, overlays. Dark workshop theme. */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #141a24; color: #e8ecf1; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+body { display: flex; flex-direction: column; }
+
+#toolbar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 7px 12px; background: #1c2431; border-bottom: 2px solid #2c3a4d;
+}
+.brand { font-weight: 800; letter-spacing: 0.06em; font-size: 17px; color: #ffd23f; white-space: nowrap; }
+.brand-mark { color: #e4572e; }
+.brand-sub { font-size: 11px; font-weight: 600; color: #9fb0c3; letter-spacing: 0.14em; }
+.group { display: flex; align-items: center; gap: 5px; padding-left: 10px; border-left: 1px solid #2c3a4d; }
+.group-label { font-size: 10px; font-weight: 700; letter-spacing: 0.12em; color: #7d8b9c; }
+.tool-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: #2a3547; color: #e8ecf1; border: 1px solid #3d4c61; border-radius: 6px;
+  padding: 6px 10px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.tool-btn:hover { background: #35435a; border-color: #55677f; }
+.tool-btn.selected { background: #ffd23f; color: #1c2431; border-color: #ffd23f; }
+.tool-btn.disabled { opacity: 0.4; }
+.tool-btn .key {
+  font-size: 10px; background: rgba(0,0,0,0.25); border-radius: 3px; padding: 1px 4px;
+}
+.tool-btn.selected .key { background: rgba(0,0,0,0.15); }
+.swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; border: 1px solid rgba(0,0,0,0.4); }
+.action-boom { background: #b3261e; border-color: #e4572e; color: #fff; font-weight: 800; }
+.action-boom:hover { background: #d1342c; }
+#mode-select {
+  background: #2a3547; color: #e8ecf1; border: 1px solid #3d4c61; border-radius: 6px;
+  padding: 6px 8px; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+#mute-btn { margin-left: auto; }
+
+#stage { position: relative; flex: 1; min-height: 0; }
+#game { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+
+#hud {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 6px 14px; background: #1c2431; border-top: 2px solid #2c3a4d;
+  font-size: 13px; color: #c6d0dd;
+}
+#hud b { color: #ffd23f; }
+#hud .sep { color: #55677f; }
+#hud .hold { color: #ffd23f; font-weight: 700; }
+#hud .hint { color: #8fa1b5; font-style: italic; }
+#hud .paused { color: #ff9f1c; font-weight: 700; }
+
+.overlay {
+  position: absolute; inset: 0; display: none;
+  align-items: center; justify-content: center;
+  background: rgba(10, 14, 22, 0.72); backdrop-filter: blur(2px);
+}
+.overlay.visible { display: flex; }
+.panel {
+  max-width: 640px; margin: 16px; padding: 30px 36px; text-align: center;
+  background: #1c2431; border: 2px solid #ffd23f; border-radius: 14px;
+  box-shadow: 0 18px 60px rgba(0,0,0,0.6);
+}
+.title-kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.3em; color: #9fb0c3; }
+.panel h1 { margin: 6px 0 0; font-size: 58px; line-height: 1; letter-spacing: 0.02em; color: #fff; }
+.panel h1 span { color: #ffd23f; }
+.title-sub { font-size: 20px; color: #e4572e; font-weight: 700; letter-spacing: 0.18em; margin-top: 4px; }
+.title-desc { color: #c6d0dd; font-size: 15px; line-height: 1.55; margin: 16px 0 20px; }
+.title-buttons { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.big-btn {
+  background: #2a3547; color: #e8ecf1; border: 1px solid #3d4c61; border-radius: 8px;
+  padding: 11px 18px; font-size: 15px; font-weight: 700; cursor: pointer;
+}
+.big-btn:hover { background: #35435a; }
+.big-btn.primary { background: #ffd23f; color: #1c2431; border-color: #ffd23f; }
+.big-btn.primary:hover { background: #ffe08a; }
+.title-controls { font-size: 12px; color: #8fa1b5; line-height: 1.6; margin: 18px 0 0; }
+.result-badge { font-size: 15px; font-weight: 800; letter-spacing: 0.2em; }
+.result-badge.win { color: #43b581; }
+.result-badge.lose { color: #e4572e; }
+.result-panel h2 { font-size: 34px; margin: 8px 0; color: #fff; }
+.result-score { font-size: 15px; color: #9fb0c3; letter-spacing: 0.1em; }
+.result-score b { color: #ffd23f; font-size: 26px; }
+.result-detail { color: #c6d0dd; font-size: 15px; line-height: 1.5; }
+#status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
