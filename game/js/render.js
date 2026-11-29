@@ -185,7 +185,7 @@ function drawShadows(ctx, world) {
 }
 
 function drawBody(ctx, body, game) {
-  if (body.kind === 'floor' || body.kind === 'wall-left' || body.kind === 'wall-right') return;
+  if (body.kind === 'floor' || body.kind === 'ceiling' || body.kind === 'wall-left' || body.kind === 'wall-right') return;
   if (body.kind === 'platform') return; // drawn by drawPlatforms
   ctx.save();
   ctx.translate(body.x, body.y);

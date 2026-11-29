@@ -31,6 +31,7 @@ export function createWorld() {
     spawned: 0, // bodies the player spawned this round (challenge limits)
   };
   addStatic(world, 'floor', WORLD_W / 2, FLOOR_Y + 30, WORLD_W, 60);
+  addStatic(world, 'ceiling', WORLD_W / 2, -30, WORLD_W, 60);
   addStatic(world, 'wall-left', -20, WORLD_H / 2, 40, WORLD_H * 2);
   addStatic(world, 'wall-right', WORLD_W + 20, WORLD_H / 2, 40, WORLD_H * 2);
   return world;
@@ -116,14 +117,15 @@ export function burst(world, x, y, count, color, speed = 260) {
   if (world.particles.length > 400) world.particles.splice(0, world.particles.length - 400);
 }
 
-/** Highest point (smallest y) of any dynamic body — used by the Tower challenge. */
+/** Highest point (smallest y) of any structural body — boxes and planks only.
+ * Balls, wheels, balloons and bombs do not count: a tower is what you stack. */
 export function towerTopY(world) {
   let top = Infinity;
   for (const body of world.bodies) {
     if (body.static) continue;
-    const half = body.kind === 'ball' || body.kind === 'wheel' || body.kind === 'balloon' || body.kind === 'bomb'
-      ? body.r
-      : Math.max(body.w, body.h) / 2;
+    if (body.kind !== 'box' && body.kind !== 'plank' && body.kind !== 'crate') continue;
+    // Vertical half-extent of the rotated rectangle.
+    const half = (body.w / 2) * Math.abs(Math.sin(body.angle)) + (body.h / 2) * Math.abs(Math.cos(body.angle));
     top = Math.min(top, body.y - half);
   }
   return top;

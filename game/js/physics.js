@@ -34,7 +34,13 @@ export function createBody(kind, x, y, opts = {}) {
     label: opts.label ?? '',
   };
   computeMass(body);
+  // Bounding radius for the cheap broadphase reject in stepPhysics.
+  body.boundR = isCircleKind(body.kind) ? body.r : Math.hypot(body.w, body.h) / 2;
   return body;
+}
+
+function isCircleKind(kind) {
+  return kind === 'ball' || kind === 'wheel' || kind === 'balloon' || kind === 'bomb';
 }
 
 function defaultMaterial(kind) {
@@ -144,16 +150,51 @@ export function findContacts(a, b) {
     for (const c of flipped) { c.nx = -c.nx; c.ny = -c.ny; const t = c.a; c.a = c.b; c.b = t; }
     return flipped;
   }
-  // Box vs box: every corner of one inside the other is a contact.
+  // Box vs box: the separating-axis test gives the one true contact normal
+  // (a corner sitting exactly on an edge must not invent a sideways normal),
+  // and every corner of one box inside the other is a contact point on it.
+  const sat = satBoxBox(a, b);
+  if (!sat) return contacts;
   for (const corner of boxCorners(a)) {
-    const hit = pointInBox(b, corner);
-    if (hit) contacts.push({ a, b, px: corner.x, py: corner.y, nx: hit.nx, ny: hit.ny, depth: hit.depth });
+    if (pointInBox(b, corner)) contacts.push({ a, b, px: corner.x, py: corner.y, nx: sat.nx, ny: sat.ny, depth: sat.depth });
   }
   for (const corner of boxCorners(b)) {
-    const hit = pointInBox(a, corner);
-    if (hit) contacts.push({ a, b, px: corner.x, py: corner.y, nx: -hit.nx, ny: -hit.ny, depth: hit.depth });
+    if (pointInBox(a, corner)) contacts.push({ a, b, px: corner.x, py: corner.y, nx: sat.nx, ny: sat.ny, depth: sat.depth });
+  }
+  // Edge crossing with no vertex inside (an X): fall back to the midpoint.
+  if (contacts.length === 0) {
+    contacts.push({ a, b, px: (a.x + b.x) / 2, py: (a.y + b.y) / 2, nx: sat.nx, ny: sat.ny, depth: sat.depth });
   }
   return contacts;
+}
+
+/**
+ * Separating-axis test for two oriented boxes. Returns the minimum-penetration
+ * axis oriented from a toward b, with its overlap depth — or null when separated.
+ */
+function satBoxBox(a, b) {
+  const axes = [
+    { x: Math.cos(a.angle), y: Math.sin(a.angle) },
+    { x: -Math.sin(a.angle), y: Math.cos(a.angle) },
+    { x: Math.cos(b.angle), y: Math.sin(b.angle) },
+    { x: -Math.sin(b.angle), y: Math.cos(b.angle) },
+  ];
+  const ca = boxCorners(a);
+  const cb = boxCorners(b);
+  let minOverlap = Infinity;
+  let minAxis = null;
+  for (const axis of axes) {
+    let minA = Infinity, maxA = -Infinity, minB = Infinity, maxB = -Infinity;
+    for (const p of ca) { const v = p.x * axis.x + p.y * axis.y; if (v < minA) minA = v; if (v > maxA) maxA = v; }
+    for (const p of cb) { const v = p.x * axis.x + p.y * axis.y; if (v < minB) minB = v; if (v > maxB) maxB = v; }
+    const overlap = Math.min(maxA, maxB) - Math.max(minA, minB);
+    if (overlap <= 0) return null;
+    if (overlap < minOverlap) { minOverlap = overlap; minAxis = axis; }
+  }
+  let nx = minAxis.x;
+  let ny = minAxis.y;
+  if ((b.x - a.x) * nx + (b.y - a.y) * ny < 0) { nx = -nx; ny = -ny; }
+  return { nx, ny, depth: minOverlap };
 }
 
 function circleBoxContacts(circle, box) {
@@ -163,7 +204,8 @@ function circleBoxContacts(circle, box) {
   const dist = Math.hypot(dx, dy);
   if (dist < circle.r) {
     if (dist > 0.0001) {
-      return [{ a: circle, b: box, px: closest.x, py: closest.y, nx: dx / dist, ny: dy / dist, depth: circle.r - dist }];
+      // Normal points from the circle (a) toward the box (b).
+      return [{ a: circle, b: box, px: closest.x, py: closest.y, nx: -dx / dist, ny: -dy / dist, depth: circle.r - dist }];
     }
     // Centre inside the box: push out along the shallow axis.
     const hit = pointInBox(box, circle);
@@ -179,19 +221,27 @@ function pointVelocity(body, px, py) {
   return { x: body.vx - body.angVel * ry, y: body.vy + body.angVel * rx };
 }
 
-function applyImpulse(body, jx, jy, px, py) {
-  if (body.invMass === 0) return;
-  body.vx += jx * body.invMass;
-  body.vy += jy * body.invMass;
-  const rx = px - body.x;
-  const ry = py - body.y;
-  body.angVel += body.invInertia * (rx * jy - ry * jx);
+/** Wake a sleeping body only for a real hit: a fast mover, or a deep new
+ * penetration. A body merely resting on it (floor contact, a settled stack)
+ * must not wake it every step, or nothing ever sleeps. */
+function shouldWake(other, contact) {
+  if (other.static) return false;
+  const speed = Math.hypot(other.vx, other.vy) + Math.abs(other.angVel) * 20;
+  return speed > 40 || contact.depth > 4;
 }
 
-/** Resolve one contact with an impulse, friction and positional correction. */
-export function resolveContact(c, restitutionScale = 1) {
+/** Resolve one contact with an impulse, friction and positional correction.
+ * `share` is how many contacts this pair has: the positional correction is split
+ * across them, or a face with four corner contacts over-corrects fourfold and
+ * the stack jitters itself apart. */
+export function resolveContact(c, restitutionScale = 1, share = 1) {
   const { a, b } = c;
-  if (a.invMass === 0 && b.invMass === 0) return 0;
+  // A sleeping body acts as an immovable support until something wakes it.
+  const aIM = a.sleeping ? 0 : a.invMass;
+  const aII = a.sleeping ? 0 : a.invInertia;
+  const bIM = b.sleeping ? 0 : b.invMass;
+  const bII = b.sleeping ? 0 : b.invInertia;
+  if (aIM === 0 && bIM === 0) return 0;
   const va = pointVelocity(a, c.px, c.py);
   const vb = pointVelocity(b, c.px, c.py);
   const rvx = vb.x - va.x;
@@ -199,14 +249,15 @@ export function resolveContact(c, restitutionScale = 1) {
   const vn = rvx * c.nx + rvy * c.ny;
   let impact = 0;
   if (vn < 0) {
-    const e = Math.min(a.restitution, b.restitution) * restitutionScale;
+    // Restitution only for a real impact: slow settling contacts must not bounce.
+    const e = -vn > 60 ? Math.min(a.restitution, b.restitution) * restitutionScale : 0;
     const raCrossN = (c.px - a.x) * c.ny - (c.py - a.y) * c.nx;
     const rbCrossN = (c.px - b.x) * c.ny - (c.py - b.y) * c.nx;
-    const kn = a.invMass + b.invMass + a.invInertia * raCrossN * raCrossN + b.invInertia * rbCrossN * rbCrossN;
+    const kn = aIM + bIM + aII * raCrossN * raCrossN + bII * rbCrossN * rbCrossN;
     const jn = -(1 + e) * vn / kn;
     impact = Math.abs(jn);
-    applyImpulse(a, -jn * c.nx, -jn * c.ny, c.px, c.py);
-    applyImpulse(b, jn * c.nx, jn * c.ny, c.px, c.py);
+    applyImpulseTo(a, aIM, aII, -jn * c.nx, -jn * c.ny, c.px, c.py);
+    applyImpulseTo(b, bIM, bII, jn * c.nx, jn * c.ny, c.px, c.py);
     // Friction: Coulomb, along the tangent.
     const tx = -c.ny;
     const ty = c.nx;
@@ -215,24 +266,35 @@ export function resolveContact(c, restitutionScale = 1) {
     const vt = (vb2.x - va2.x) * tx + (vb2.y - va2.y) * ty;
     const raCrossT = (c.px - a.x) * ty - (c.py - a.y) * tx;
     const rbCrossT = (c.px - b.x) * ty - (c.py - b.y) * tx;
-    const kt = a.invMass + b.invMass + a.invInertia * raCrossT * raCrossT + b.invInertia * rbCrossT * rbCrossT;
+    const kt = aIM + bIM + aII * raCrossT * raCrossT + bII * rbCrossT * rbCrossT;
     const mu = Math.sqrt(a.friction * b.friction);
     let jt = -vt / kt;
     jt = Math.max(-jn * mu, Math.min(jn * mu, jt));
-    applyImpulse(a, -jt * tx, -jt * ty, c.px, c.py);
-    applyImpulse(b, jt * tx, jt * ty, c.px, c.py);
+    applyImpulseTo(a, aIM, aII, -jt * tx, -jt * ty, c.px, c.py);
+    applyImpulseTo(b, bIM, bII, jt * tx, jt * ty, c.px, c.py);
   }
-  // Positional correction (split impulse style, Baumgarte-ish).
-  const percent = 0.4;
+  // Positional correction (split impulse style, Baumgarte-ish), shared across
+  // the pair's contacts so one face does not correct several times over.
+  const percent = 0.2;
   const slop = 0.5;
-  const corr = Math.max(c.depth - slop, 0) / (a.invMass + b.invMass) * percent;
+  const corr = Math.max(c.depth - slop, 0) / (aIM + bIM) * percent / share;
   if (corr > 0) {
-    a.x -= c.nx * corr * a.invMass;
-    a.y -= c.ny * corr * a.invMass;
-    b.x += c.nx * corr * b.invMass;
-    b.y += c.ny * corr * b.invMass;
+    a.x -= c.nx * corr * aIM;
+    a.y -= c.ny * corr * aIM;
+    b.x += c.nx * corr * bIM;
+    b.y += c.ny * corr * bIM;
   }
   return impact;
+}
+
+/** Apply an impulse with explicit inverse mass/inertia (0 = immovable). */
+function applyImpulseTo(body, invMass, invInertia, jx, jy, px, py) {
+  if (invMass === 0) return;
+  body.vx += jx * invMass;
+  body.vy += jy * invMass;
+  const rx = px - body.x;
+  const ry = py - body.y;
+  body.angVel += invInertia * (rx * jy - ry * jx);
 }
 
 /** One fixed physics step for the whole world. Returns total impact (for sound/particles). */
@@ -252,7 +314,7 @@ export function stepPhysics(world, dt) {
       body.vx += wind * dt;
     }
     body.vx *= 0.999;
-    body.angVel *= 0.995;
+    body.angVel *= 0.98;
     if (body.bomb && body.fuse > 0) body.fuse -= dt;
   }
   for (const body of world.bodies) {
@@ -261,8 +323,9 @@ export function stepPhysics(world, dt) {
     body.y += body.vy * dt;
     body.angle += body.angVel * dt;
   }
-  // Solve contacts a few times for stable stacks.
-  for (let iter = 0; iter < 4; iter += 1) {
+  // Solve contacts several times for stable stacks (cheap: pairs are rejected
+  // first by bounding circle, so the full test only runs on near neighbours).
+  for (let iter = 0; iter < 10; iter += 1) {
     const bodies = world.bodies;
     for (let i = 0; i < bodies.length; i += 1) {
       for (let j = i + 1; j < bodies.length; j += 1) {
@@ -271,22 +334,28 @@ export function stepPhysics(world, dt) {
         if (a.static && b.static) continue;
         if (a.sleeping && b.sleeping) continue;
         if (a.frozen && b.frozen) continue;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const reach = (a.boundR ?? 100) + (b.boundR ?? 100);
+        if (dx * dx + dy * dy > reach * reach) continue;
         const contacts = findContacts(a, b);
         for (const c of contacts) {
-          if (a.sleeping) wakeBody(a);
-          if (b.sleeping) wakeBody(b);
-          totalImpact += resolveContact(c);
+          if (a.sleeping && shouldWake(b, c)) wakeBody(a);
+          if (b.sleeping && shouldWake(a, c)) wakeBody(b);
+          totalImpact += resolveContact(c, 1, contacts.length);
         }
       }
     }
   }
-  // Sleep: bodies barely moving for a while rest until touched again.
+  // Sleep: bodies barely moving for a while rest until touched again. Bombs
+  // never sleep: their fuse must keep ticking down to the explosion.
   for (const body of world.bodies) {
-    if (body.static || body.frozen || body.sleeping) continue;
+    if (body.static || body.frozen || body.sleeping || body.bomb) continue;
     const speed = Math.hypot(body.vx, body.vy) + Math.abs(body.angVel) * 20;
-    if (speed < 6) {
+    if (speed < 40) body.angVel *= 0.7;
+    if (speed < 10) {
       body.sleepTimer += dt;
-      if (body.sleepTimer > 0.9) {
+      if (body.sleepTimer > 0.7) {
         body.sleeping = true;
         body.vx = 0; body.vy = 0; body.angVel = 0;
       }

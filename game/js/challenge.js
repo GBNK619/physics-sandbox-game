@@ -45,10 +45,7 @@ export function setupChallenge(world, challenge) {
   if (challenge.mode === 'tower') {
     world.targetLineY = world.floorY - 330;
     challenge.timeLimit = 120;
-    // A starter base so the player is building, not staring at an empty yard.
-    spawnPart(world, 'box', world.width / 2 - 34, world.floorY - 32, { color: '#c98a4b' });
-    spawnPart(world, 'box', world.width / 2 + 34, world.floorY - 32, { color: '#b5773a' });
-    spawnPart(world, 'plank', world.width / 2, world.floorY - 74, { color: '#a4713a' });
+    // The yard starts empty: the player builds the whole tower from scratch.
     return;
   }
 
@@ -93,6 +90,7 @@ function crateOnPlatform(world, body) {
 /** Check win/lose conditions once per frame. Returns 'won' | 'lost' | null. */
 export function updateChallenge(world, challenge, dt, events) {
   if (challenge.status !== 'playing') return null;
+  if (challenge.mode === 'sandbox') return null; // free play has no clock and no result
   challenge.timer += dt;
 
   if (challenge.timer > challenge.timeLimit) {

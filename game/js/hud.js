@@ -165,7 +165,7 @@ export function updateHud(game) {
     }
     parts.push(`<span class="hint">${c.desc}</span>`);
   }
-  if (game.paused) parts.push('<span class="paused">⏸ PAUSED — press P to resume</span>');
+  if (game.paused && !game.shotMode) parts.push('<span class="paused">⏸ PAUSED — press P to resume</span>');
   el.innerHTML = parts.join('<span class="sep">•</span>');
   const muteBtn = document.getElementById('mute-btn');
   if (muteBtn) muteBtn.textContent = game.muted ? '🔇 Muted' : '🔊 Sound';

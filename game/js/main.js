@@ -381,11 +381,13 @@ function stageShot(name) {
     // Challenge result: Tower Up won — a stable two-column tower above the line,
     // held 5s, result overlay with the score.
     setMode(world, challenge, 'tower');
+    // A solid three-column wall: five rows of boxes, capped by a top plank.
+    // Wide base, low sway — a tower a player can actually build and hold.
     const cx = 640;
+    const xs = [cx - 68, cx, cx + 68];
     for (let row = 0; row < 5; row += 1) {
       const y = 708 - row * 64;
-      spawnPart(world, 'box', cx - 34, y, { color: row % 2 ? '#b5773a' : '#c98a4b' });
-      spawnPart(world, 'box', cx + 34, y, { color: row % 2 ? '#c98a4b' : '#d99a55' });
+      for (const x of xs) spawnPart(world, 'box', x, y, { color: row % 2 ? '#b5773a' : '#c98a4b' });
     }
     spawnPart(world, 'plank', cx, 411, { color: '#a4713a' });
     spawnPart(world, 'ball', cx - 300, 200, { color: '#2e86e4' });
@@ -404,5 +406,7 @@ function stageShot(name) {
   }
   // Freeze the frame: the loop keeps rendering, the simulation stops.
   game.paused = true;
+  refreshSelection(game);
+  updateHud(game);
   render(ctx, game);
 }
